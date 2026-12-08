@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "raw-processor"
+dynamic = ["version"]
+description = "Batch-convert camera RAW files to JPG, sorted into monthly folders by capture date."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "rawpy>=0.19",
+    "Pillow>=10.0",
+    "ExifRead>=3.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "numpy"]
+
+[project.scripts]
+raw-processor = "raw_processor.cli:main"
+
+[tool.setuptools]
+packages = ["raw_processor"]
+
+[tool.setuptools.dynamic]
+version = { attr = "raw_processor.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

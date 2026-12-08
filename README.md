@@ -4,7 +4,12 @@ A Python script I use to batch-convert my old RAW images to JPG and sort them in
 The script can delete the RAW files after converting them; that is its purpose. The first time you use it, try it on a small, backed-up set of images, or start with a dry run (see below), which changes nothing.
 
 ### Setup
-Install the dependencies with `pipenv install` (or `pip install rawpy Pillow exifread`).
+Requires Python 3.11 or newer. Pick one:
+
+- **Install it as a command:** `pipx install .` (or `pip install .`) from this folder. Then run `raw-processor` from anywhere.
+- **Run from this folder:** `pipenv install`, then `pipenv run python main.py`. Or `pip install -e .`, then `python main.py`.
+
+The examples below use `python main.py`; `raw-processor` and `python -m raw_processor` work the same way. `--version` shows the version.
 
 ### How it works
 1. Save one or more photo directories. Each can be as high-level as you like: the script searches it and every folder inside it.
@@ -44,7 +49,7 @@ Run `python main.py convert --help` for details. `convert` exits with code 1 if 
 - Converts several files at once (up to 4 by default). A progress bar shows the time remaining. Press Ctrl+C to stop: files in progress finish cleanly and nothing is deleted.
 - Copies the photo's EXIF data into the JPG: capture date, camera, lens, exposure settings and GPS. Orientation is reset to normal because the pixels are already rotated.
 - Never overwrites a JPG. If the name is taken, it saves `name_1.jpg`, `name_2.jpg` and so on.
-- Can be run again safely. A photo already converted by an earlier run (same name, capture time and camera model) is skipped instead of duplicated.
+- Can be run again safely. A photo already converted by an earlier run (same name, capture time and camera model) is skipped instead of duplicated. Photos with no capture date can't be matched this way, so they are converted again under a new name.
 - Checks each JPG by reading it back before counting it as converted. If a file can't be converted, it is skipped and listed in the summary at the end, and the rest of the batch continues.
 
 ### Deletion
@@ -52,5 +57,25 @@ Only RAW files whose JPG was written and checked are deleted, plus the `.xmp` si
 
 ### Where settings are stored
 Saved directories are kept in `~/.config/raw_processor/directories.json` (`%APPDATA%\raw_processor\directories.json` on Windows). The first time you run this version, a list saved by an older version in `cache/dir_store.json` is copied there automatically. Use `--config FILE` to use a different file.
+
+### Development
+Install with the test dependencies and run the tests:
+```
+pip install -e ".[test]"
+python -m pytest
+```
+The tests build small, real DNG files, so they need no sample photos. GitHub Actions runs them on Linux, macOS and Windows for every push.
+
+| Module | What it does |
+| --- | --- |
+| `cli.py` | Command-line options and entry point |
+| `interactive.py` | The menu |
+| `config.py` | Saved directories |
+| `discovery.py` | Finding `compressor` folders and RAW files |
+| `planning.py` | Choosing output names and which sidecars belong to which RAW, before anything changes |
+| `metadata.py` | Capture dates and EXIF copying |
+| `converter.py` | Converting one file (runs in worker processes) |
+| `batch.py` | Running a batch: convert, summarize, delete |
+| `output.py` | Progress line and terminal helpers |
 
 If you use this and have any issues, feel free to reach out to me. I made this for myself, so I haven't tested it on other devices (especially other operating systems).

@@ -1,0 +1,101 @@
+import builtins
+
+import pytest
+from PIL import Image
+
+from raw_processor.batch import run_batch
+from raw_processor.converter import convert_job
+from raw_processor.metadata import TAG_EXIF_IFD
+
+from .conftest import files_under
+
+
+@pytest.fixture
+def shoot(tmp_path, make_raw, make_file):
+    folder = tmp_path / 'shoot' / 'compressor'
+    make_raw(folder / 'a.NEF')
+    make_raw(folder / 'b.dng', seed=1)
+    make_raw(folder / 'nodate.DNG', taken=None, with_exif=False)
+    make_file(folder / 'bad.CR2', b'not a raw file')
+    for name in ['a.xmp', 'b.dng.xmp', 'bad.xmp', 'orphan.xmp', 'notes.txt']:
+        make_file(folder / name)
+    return folder
+
+
+def answer(monkeypatch, *replies):
+    replies = iter(replies)
+    monkeypatch.setattr(builtins, 'input', lambda prompt='': next(replies))
+
+
+@pytest.mark.parametrize('jobs', [1, 3])
+def test_converts_and_deletes_only_what_succeeded(shoot, jobs):
+    ok = run_batch([str(shoot)], jobs=jobs, delete_mode='yes')
+
+    assert ok is False  # bad.CR2 failed
+    assert files_under(shoot.parent) == [
+        'compressor/bad.CR2', 'compressor/bad.xmp', 'compressor/notes.txt', 'compressor/orphan.xmp',
+        'memories/2019-07/a.jpg', 'memories/2019-07/b.jpg', 'memories/undated/nodate.jpg']
+
+
+def test_output_jpg_has_exif_and_quality(shoot):
+    run_batch([str(shoot)], quality=80, delete_mode='no')
+    with Image.open(shoot.parent / 'memories' / '2019-07' / 'a.jpg') as jpg:
+        assert jpg.format == 'JPEG' and jpg.size == (64, 48)
+        assert jpg.getexif().get_ifd(TAG_EXIF_IFD)[0x9003] == '2019:07:14 10:22:33'
+
+
+def test_keep_mode_deletes_nothing(shoot, capsys):
+    before = files_under(shoot)
+    run_batch([str(shoot)], delete_mode='no')
+    assert files_under(shoot) == before
+    assert 'Kept all RAW files' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('replies, deleted', [(['y'], True), (['n'], False), (['maybe', 'yes'], True)])
+def test_ask_mode_asks_once(shoot, monkeypatch, replies, deleted):
+    answer(monkeypatch, *replies)
+    run_batch([str(shoot)], delete_mode='ask')
+    assert (shoot / 'a.NEF').exists() is not deleted
+    assert (shoot / 'bad.CR2').exists()
+
+
+def test_dry_run_changes_nothing(shoot, capsys):
+    before = files_under(shoot.parent)
+    assert run_batch([str(shoot)], dry_run=True, delete_mode='yes') is True
+    assert files_under(shoot.parent) == before
+    out = capsys.readouterr().out
+    assert 'Dry run' in out and 'a.NEF -> memories' in out and 'Total: 4 RAW file(s)' in out
+
+
+def test_rerun_skips_earlier_output(shoot, capsys):
+    run_batch([str(shoot)], delete_mode='no')
+    capsys.readouterr()
+    run_batch([str(shoot)], delete_mode='yes')
+    out = capsys.readouterr().out
+    assert 'Skipped 2 already converted earlier' in out
+    # Dated photos are recognized and not duplicated. A photo with no capture time can't be
+    # matched to its earlier JPG, so it is converted again under a new name (known limitation).
+    assert files_under(shoot.parent / 'memories') == [
+        '2019-07/a.jpg', '2019-07/b.jpg', 'undated/nodate.jpg', 'undated/nodate_1.jpg']
+    assert not (shoot / 'a.NEF').exists()
+
+
+def test_existing_jpgs_are_never_overwritten(shoot, make_file):
+    make_file(shoot.parent / 'memories' / '2019-07' / 'a.jpg', b'precious')
+    run_batch([str(shoot)], delete_mode='no')
+    assert (shoot.parent / 'memories' / '2019-07' / 'a.jpg').read_bytes() == b'precious'
+    assert (shoot.parent / 'memories' / '2019-07' / 'a_1.jpg').exists()
+
+
+def test_failed_conversion_leaves_no_partial_file(tmp_path, make_file):
+    bad = make_file(tmp_path / 'bad.NEF', b'junk')
+    target = tmp_path / 'out' / 'bad.jpg'
+    path, error = convert_job(bad, str(target), 90)
+    assert path is None and 'not a readable RAW file' in error
+    assert not target.exists() and not (tmp_path / 'out' / 'bad.jpg.part').exists()
+
+
+def test_nothing_to_do(tmp_path, capsys):
+    (tmp_path / 'compressor').mkdir()
+    assert run_batch([str(tmp_path / 'compressor')]) is True
+    assert 'No RAW files found' in capsys.readouterr().out
