@@ -1,24 +1,56 @@
-# ***Incomplete***
-
 ## RAW-Processor
-A python script I use to batch-convert all my obsolete .RAW images to .jpg and store in folders named by date the image was taken.
+A Python script I use to batch-convert my old RAW images to JPG and sort them into folders by the month each photo was taken.
 
-When running for the first time, verify the procedure on a small subset of your images, which should be backed up. I have not had any problems, but the script does delete the .RAW images after conversion--that is its purpose, after all.
+The script can delete the RAW files after converting them; that is its purpose. The first time you use it, try it on a small, backed-up set of images, or start with a dry run (see below), which changes nothing.
 
-Rough procedure (more detailed to come)
-- Run script -> add parent directory(ies) containing .RAW files
-> This can be as top-level as you want. This is the directory where the script will begin its search. Any child directories will be discovered.
-- Exit script. In any child directory(ies) you wish, add a folder named "compressor". Put any .RAW images for conversion into the compressor folder. This can be done in as many locations as you want, as long as you are within one of your listed parent directories.
-- Run the script again and follow prompts for conversion.
+### Setup
+Install the dependencies with `pipenv install` (or `pip install rawpy Pillow exifread`).
+
+### How it works
+1. Save one or more photo directories. Each can be as high-level as you like: the script searches it and every folder inside it.
+2. Inside those directories, create folders named `compressor` wherever you want, and put the RAW files you want converted into them.
+3. Run a conversion. For each `compressor` folder, the JPGs go in a `memories/YYYY-MM/` folder next to it:
+
+```
+Vacation 2019/
+├── compressor/          <- put RAW files here
+└── memories/
+    ├── 2019-07/         <- JPGs, by month taken
+    └── undated/         <- photos with no readable date
+```
+
+### Interactive menu
+Run `python main.py` with no arguments. The first time, it asks for a photo directory. After that, you can convert, preview a conversion (dry run), and add or remove saved directories from the menu.
+
+When you choose folders, you can enter numbers like `1 3 5`, ranges like `2-4`, or `a` for all of them. The script converts everything first, then asks once whether to delete the originals, so you can leave a large batch running unattended.
+
+### Command line
+```
+python main.py add ~/Pictures --name Pictures       # save a directory
+python main.py list                                 # show saved directories
+python main.py remove Pictures                      # forget one (no files are changed)
+
+python main.py convert --dry-run                    # show what would happen; changes nothing
+python main.py convert                              # convert all saved directories, then ask about deletion
+python main.py convert Pictures ~/Desktop/shoot     # only these saved names or folder paths
+python main.py convert --delete-originals           # delete converted RAW files without asking
+python main.py convert --keep-originals             # never delete, don't ask
+python main.py convert --quality 95 --jobs 2        # JPG quality (1-95, default 92) and parallel jobs
+```
+Run `python main.py convert --help` for details. `convert` exits with code 1 if any file failed to convert, so you can use it in scripts. When it isn't run in an interactive terminal, RAW files are kept unless you pass `--delete-originals`.
 
 ### What the conversion does
-- Finds RAW files in any `compressor` folder, matching extensions in any letter case: NEF, NRW, CR2, CR3, CRW, ARW, SRF, SR2, RAF, ORF, RW2, PEF, SRW and DNG.
-- Saves each one as a JPG (quality 92) in `memories/YYYY-MM/` next to the `compressor` folder, using the date the photo was taken. Photos with no readable date go in `memories/undated/`.
+- Finds RAW files in any `compressor` folder (any letter case), matching these extensions in any letter case: NEF, NRW, CR2, CR3, CRW, ARW, SRF, SR2, RAF, ORF, RW2, PEF, SRW and DNG.
+- Converts several files at once (up to 4 by default). A progress bar shows the time remaining. Press Ctrl+C to stop: files in progress finish cleanly and nothing is deleted.
 - Copies the photo's EXIF data into the JPG: capture date, camera, lens, exposure settings and GPS. Orientation is reset to normal because the pixels are already rotated.
 - Never overwrites a JPG. If the name is taken, it saves `name_1.jpg`, `name_2.jpg` and so on.
-- Checks each JPG by reading it back before counting it as converted. If a file can't be converted, it is skipped and listed at the end, and the rest of the batch continues.
+- Can be run again safely. A photo already converted by an earlier run (same name, capture time and camera model) is skipped instead of duplicated.
+- Checks each JPG by reading it back before counting it as converted. If a file can't be converted, it is skipped and listed in the summary at the end, and the rest of the batch continues.
 
 ### Deletion
-After converting a folder, the script asks before deleting anything. Only RAW files whose JPG was written and checked are deleted, plus `.xmp` sidecar files (`IMG.xmp` or `IMG.NEF.xmp`) that belong to them. Failed files, their sidecars, sidecars with no matching RAW, and all other files are kept.
+Only RAW files whose JPG was written and checked are deleted, plus the `.xmp` sidecar files (`IMG.xmp` or `IMG.NEF.xmp`) that belong to them. Failed files, their sidecars, sidecars with no matching RAW, and all other files are kept.
+
+### Where settings are stored
+Saved directories are kept in `~/.config/raw_processor/directories.json` (`%APPDATA%\raw_processor\directories.json` on Windows). The first time you run this version, a list saved by an older version in `cache/dir_store.json` is copied there automatically. Use `--config FILE` to use a different file.
 
 If you use this and have any issues, feel free to reach out to me. I made this for myself, so I haven't tested it on other devices (especially other operating systems).
