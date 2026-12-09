@@ -1,6 +1,6 @@
 import os
 
-from raw_processor.planning import find_sidecars_to_delete, plan_folder, unique_path
+from raw_processor.planning import claim_path, find_sidecars_to_delete, plan_folder, unique_path
 
 
 def test_unique_path_never_reuses_a_name(tmp_path):
@@ -58,3 +58,10 @@ def test_sidecars_follow_only_converted_raws():
              'orphan.xmp', 'd.NEF', 'd.CR2', 'd.xmp', 'notes.txt']
     assert sorted(find_sidecars_to_delete(files, ['a.NEF', 'b.NEF', 'd.NEF'])) == ['a.xmp', 'b.NEF.XMP']
     assert sorted(find_sidecars_to_delete(files, ['d.NEF', 'd.CR2'])) == ['d.xmp']
+
+
+def test_claim_path_is_exclusive(tmp_path):
+    first = claim_path(str(tmp_path / 'a.jpg'))
+    second = claim_path(str(tmp_path / 'a.jpg'))
+    assert first == str(tmp_path / 'a.jpg') and second == str(tmp_path / 'a_1.jpg')
+    assert os.path.getsize(first) == 0

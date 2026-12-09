@@ -1,12 +1,13 @@
 """Converting a single RAW file to a verified JPG. Runs in worker processes."""
 import os
 import signal
+import tempfile
 
 import rawpy
 from PIL import Image
 
 from .metadata import build_jpeg_exif, read_exif_tags
-from .planning import unique_path
+from .planning import claim_path
 
 
 def convert_one(raw_path, jpg_path, quality):
@@ -17,18 +18,27 @@ def convert_one(raw_path, jpg_path, quality):
     image = Image.fromarray(rgb)
     exif = build_jpeg_exif(raw_path, exif_tags)
 
-    os.makedirs(os.path.dirname(jpg_path), exist_ok=True)
-    # Write to a temporary name first so an interruption never leaves a half-written JPG
-    # that looks finished.
-    temp_path = jpg_path + '.part'
+    out_dir = os.path.dirname(jpg_path)
+    os.makedirs(out_dir, exist_ok=True)
+    # Write to a uniquely named temporary file first, so an interruption never leaves a
+    # half-written JPG that looks finished, and two runs at once never share a temp file.
+    fd, temp_path = tempfile.mkstemp(suffix='.part', dir=out_dir)
+    os.close(fd)
+    final_path = None
     try:
         image.save(temp_path, format='JPEG', quality=quality, exif=exif.tobytes())
         with Image.open(temp_path) as check:
             check.load()  # fully decode: catches truncated or corrupt output
             if check.size != image.size:
                 raise IOError(f"written JPG is {check.size}, expected {image.size}")
-        final_path = unique_path(jpg_path)  # in case something appeared there meanwhile
-        os.rename(temp_path, final_path)
+        # Claim the final name by creating it exclusively, then move the JPG onto our own
+        # claim. Nothing else can take the name in between, so another file is never overwritten.
+        final_path = claim_path(jpg_path)
+        os.replace(temp_path, final_path)
+    except BaseException:
+        if final_path and os.path.exists(final_path) and os.path.getsize(final_path) == 0:
+            os.remove(final_path)  # our empty claim; the move never happened
+        raise
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)

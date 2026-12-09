@@ -99,3 +99,25 @@ def test_nothing_to_do(tmp_path, capsys):
     (tmp_path / 'compressor').mkdir()
     assert run_batch([str(tmp_path / 'compressor')]) is True
     assert 'No RAW files found' in capsys.readouterr().out
+
+
+def test_file_that_appears_after_planning_is_not_overwritten(tmp_path, make_raw, make_file):
+    # Simulates another program (or a second run) creating the JPG between planning and saving.
+    raw = make_raw(tmp_path / 'compressor' / 'a.NEF')
+    target = tmp_path / 'memories' / 'a.jpg'
+    make_file(target, b'written by someone else')
+    path, error = convert_job(raw, str(target), 90)
+    assert error is None and path == str(tmp_path / 'memories' / 'a_1.jpg')
+    assert target.read_bytes() == b'written by someone else'
+
+
+def test_failed_move_leaves_no_empty_or_partial_files(tmp_path, make_raw, monkeypatch):
+    raw = make_raw(tmp_path / 'compressor' / 'a.NEF')
+    out = tmp_path / 'memories'
+
+    def broken_replace(src, dst):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr('raw_processor.converter.os.replace', broken_replace)
+    path, error = convert_job(raw, str(out / 'a.jpg'), 90)
+    assert path is None and 'No space left' in error
+    assert files_under(out) == []

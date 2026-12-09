@@ -1,4 +1,5 @@
 """Running a batch: plan, convert in parallel, summarize, then offer to delete originals."""
+import multiprocessing
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -83,7 +84,10 @@ def convert_all(jobs_to_run, quality, jobs, folder_count):
           f"using {jobs} parallel job(s). Press Ctrl+C to stop.")
     progress = Progress(len(jobs_to_run))
     progress.show()
-    with ProcessPoolExecutor(max_workers=jobs, initializer=init_worker) as pool:
+    # "spawn" starts each worker fresh. The default on Linux, "fork", copies the parent process
+    # and can deadlock once rawpy's OpenMP threads exist there; macOS and Windows use spawn already.
+    context = multiprocessing.get_context('spawn')
+    with ProcessPoolExecutor(max_workers=jobs, initializer=init_worker, mp_context=context) as pool:
         futures = {pool.submit(convert_job, job.raw_path, job.jpg_path, quality): job
                    for job in jobs_to_run}
         try:

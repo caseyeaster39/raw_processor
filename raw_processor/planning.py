@@ -17,6 +17,23 @@ def unique_path(path, reserved=()):
     return candidate
 
 
+def claim_path(path):
+    """Create an empty file at `path`, or `name_1.jpg`, `name_2.jpg`, ... if taken, and return it.
+
+    Creation is exclusive (O_EXCL), so the check and the claim are one step: even another
+    process writing the same folder at the same moment can't get the same name.
+    """
+    base, ext = os.path.splitext(path)
+    candidate, n = path, 1
+    while True:
+        try:
+            os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return candidate
+        except FileExistsError:
+            candidate = f"{base}_{n}{ext}"
+            n += 1
+
+
 @dataclass
 class Job:
     raw_path: str
