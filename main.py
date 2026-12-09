@@ -82,6 +82,7 @@ def add_new_directory(path_dict=None):
         folder_alias = input(f"You are adding {folder} to your stored directories.\n"
                              f"What name would you like to give this directory?\n")
         path_dict[folder_alias] = folder
+        os.makedirs('./cache', exist_ok=True)
         with open('./cache/dir_store.json', 'w') as fout:
             json.dump(path_dict, fout)
     return path_dict
@@ -133,7 +134,6 @@ def do_search(directory, compressor_paths=None):
 
 def path_selection(image_dirs):
     dir_lookup = {}
-    to_be_compressed = []
     dir_index = 0
 
     print("Directories available for conversion:")
@@ -146,88 +146,88 @@ def path_selection(image_dirs):
             print(f"\t{dir_index}. {compressor_parent_folder}")
     print("===================================================================\n")
     print("Which directories would you like to select? Press return to cancel.")
-    valid_input = False
-    while not valid_input:
+    while True:
         user_choice = input("Enter the numbers corresponding to your selection (space separated), "
                             "or just enter \"A\" to select them all.\n").lower().split()
+        if not user_choice:
+            return []
         if user_choice == ['a']:
-            valid_input = True
-            for _, dir_list in image_dirs.items():
-                for directory in dir_list:
-                    to_be_compressed.append(directory)
-        elif user_choice == ['']:
-            valid_input = True
-        else:
-            try:
-                entries = [int(entry) for entry in user_choice]
-            except TypeError:
-                print(f"Invalid input:\n -> {user_choice}\n"
-                      f"Please enter space-separated integers corresponding to available choices.")
-                break
-
-            for entry in entries:
-                if entry > dir_index:
-                    print(f"No entry found for \"{entry}\"")
-                    break
-                else:
-                    to_be_compressed.append(dir_lookup[entry])
-            valid_input = True
-    return to_be_compressed
+            return list(dict.fromkeys(dir_lookup.values()))
+        try:
+            return list(dict.fromkeys(dir_lookup[int(entry)] for entry in user_choice))
+        except (ValueError, KeyError):
+            print("Invalid selection. Please enter only numbers from the list.")
 
 
 def raw_to_jpg(compression_path):
     files = os.listdir(compression_path)
-    total = len([file for file in files if file.endswith('.NEF')])
-    i = 1
-    if len(files) == 0:
+    raw_files = [file for file in files if file.endswith('.NEF')]
+    if not raw_files:
         return
+    sidecars = {}
+    for file in files:
+        stem, extension = os.path.splitext(file)
+        if extension.lower() == '.xmp':
+            sidecars.setdefault(stem, []).append(file)
+    converted_files = []
     compression_parent = os.path.split(compression_path)[0]
     print("\n###########################################################")
     print(f"Running converter on {compression_parent}.")
-    for file in files:
-        if file.endswith('.NEF'):
-            print(f" -> Converting file {i}/{total}: {file[:-4]}", end='\r')
-            i += 1
+    for index, file in enumerate(raw_files, start=1):
+        stem = os.path.splitext(file)[0]
+        print(f" -> Converting file {index}/{len(raw_files)}: {stem}", end='\r')
 
-            abs_path = os.path.join(compression_path, file)
-            with open(abs_path, 'rb') as fin:
-                tags = exifread.process_file(fin, details=False, stop_tag='EXIF DateTimeOriginal')
-            dt_exif = str(tags['EXIF DateTimeOriginal']).split()
-            dt_info = dt_exif[0].split(':')
+        abs_path = os.path.join(compression_path, file)
+        with open(abs_path, 'rb') as fin:
+            tags = exifread.process_file(fin, details=False, stop_tag='EXIF DateTimeOriginal')
+        dt_exif = str(tags['EXIF DateTimeOriginal']).split()
+        dt_info = dt_exif[0].split(':')
 
-            memories_subdirectory = os.path.join(compression_parent, "memories")
-            if not os.path.exists(memories_subdirectory):
-                os.mkdir(memories_subdirectory)
+        new_subdirectory = os.path.join(compression_parent, 'memories', f"{dt_info[0]}-{dt_info[1]}")
+        os.makedirs(new_subdirectory, exist_ok=True)
 
-            new_subdirectory = os.path.join(memories_subdirectory, f"{dt_info[0]}-{dt_info[1]}")
-            if not os.path.exists(new_subdirectory):
-                os.mkdir(new_subdirectory)
+        with rawpy.imread(abs_path) as raw:
+            rgb = raw.postprocess(use_camera_wb=True)
+        image = Image.fromarray(rgb)
+        output_path = os.path.join(new_subdirectory, f"{stem}.jpg")
+        try:
+            output = open(output_path, 'xb')
+        except FileExistsError:
+            print(f"\nSkipping {file}: {output_path} already exists. Keeping the source files.")
+            continue
+        try:
+            with output:
+                image.save(output, format='JPEG')
+        except BaseException:
+            os.remove(output_path)
+            raise
 
-            with rawpy.imread(abs_path) as raw:
-                rgb = raw.postprocess(use_camera_wb=True)
-            Image.fromarray(rgb).save(f"{os.path.join(new_subdirectory, file[:-4])}.jpg")
-    print(f"Conversion done for {compression_parent}.")
+        converted_files.append(file)
+
+    print(f"\nConverted {len(converted_files)} of {len(raw_files)} RAW files for {compression_parent}.")
     print("###########################################################\n")
+    if not converted_files:
+        return
 
-    deleter = input(f"Would you like to delete the RAW pictures in {compression_path}? (y/n)\n").lower()
-    valid_input = False
-    while not valid_input:
-        if deleter == 'y':
-            valid_input = True
-            for file in files:
-                if file.endswith('.NEF') or file.endswith('.xmp'):
-                    abs_path = os.path.join(compression_path, file)
-                    print(f" -> Deleting: {file[:-4]}", end='\r')
-                    try:
-                        os.remove(abs_path)
-                    except OSError as e:
-                        print(f"Error: {e.filename} - {e.strerror}.")
-            print(f"Deleted files from {compression_path}")
-        elif deleter == 'n':
-            valid_input = True
+    while True:
+        deleter = input(f"Delete converted RAW pictures and their matching XMP sidecars in "
+                        f"{compression_path}? (y/n)\n").strip().lower()
+        if deleter == 'n':
             print(f"Continuing without deletion in {compression_path}...")
-        else:
-            print("Please enter a valid input (y/n):\n")
+            return
+        if deleter == 'y':
+            break
+        print("Please enter y or n.")
+
+    for file in converted_files:
+        stem = os.path.splitext(file)[0]
+        for source in [file, *sidecars.get(stem, [])]:
+            abs_path = os.path.join(compression_path, source)
+            try:
+                os.remove(abs_path)
+                print(f" -> Deleted: {source}")
+            except OSError as e:
+                print(f"Error: {e.filename} - {e.strerror}.")
 
 
 def main():
