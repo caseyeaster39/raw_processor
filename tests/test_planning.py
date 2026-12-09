@@ -1,6 +1,7 @@
 import os
+import time
 
-from raw_processor.planning import claim_path, find_sidecars_to_delete, plan_folder, unique_path
+from raw_processor.planning import claim_path, find_leftovers, find_sidecars_to_delete, plan_folder, unique_path
 
 
 def test_unique_path_never_reuses_a_name(tmp_path):
@@ -65,3 +66,29 @@ def test_claim_path_is_exclusive(tmp_path):
     second = claim_path(str(tmp_path / 'a.jpg'))
     assert first == str(tmp_path / 'a.jpg') and second == str(tmp_path / 'a_1.jpg')
     assert os.path.getsize(first) == 0
+
+
+def _aged(path, content=b'', hours=2):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as fout:
+        fout.write(content)
+    old = time.time() - hours * 3600
+    os.utime(path, (old, old))
+    return str(path)
+
+
+def test_find_leftovers_only_returns_old_unfinished_files(tmp_path):
+    month = tmp_path / 'memories' / '2019-07'
+    stale = [
+        _aged(month / '.raw_processor-abc123.part', b'partial'),
+        _aged(month / 'tmpk3j9x_2a.part', b'partial from 2.0.0'),
+        _aged(month / 'claimed.jpg'),                                  # empty claim
+    ]
+    _aged(month / '.raw_processor-fresh.part', b'running', hours=0)    # a run still going
+    _aged(month / 'fresh.jpg', hours=0)
+    _aged(month / 'photo.jpg', b'a finished photo')
+    _aged(month / 'download.part', b'not ours')
+    _aged(month / 'tmpTooLongName123.part', b'not ours')
+    _aged(tmp_path / 'memories' / 'loose.part.jpg')                    # not in a month folder
+    assert find_leftovers(str(tmp_path / 'memories')) == sorted(stale)
+    assert find_leftovers(str(tmp_path / 'nothing-here')) == []

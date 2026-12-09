@@ -1,5 +1,7 @@
 """Deciding, before anything is changed, where each RAW file's JPG will go."""
 import os
+import re
+import time
 from dataclasses import dataclass, field
 
 from .constants import MEMORIES_FOLDER, SIDECAR_EXTENSIONS, UNDATED_FOLDER
@@ -15,6 +17,43 @@ def unique_path(path, reserved=()):
         candidate = f"{base}_{n}{ext}"
         n += 1
     return candidate
+
+
+# Temporary files are named like ".raw_processor-k3j9x_2a.part". Version 2.0.0 used Python's
+# default "tmpk3j9x_2a.part"; both are recognized so its leftovers get cleaned up too.
+TEMP_PREFIX = '.raw_processor-'
+TEMP_SUFFIX = '.part'
+_TEMP_NAME = re.compile(r'^(\.raw_processor-.+|tmp[a-z0-9_]{8})\.part$')
+LEFTOVER_MIN_AGE = 60 * 60  # seconds; younger files may belong to a run that is still going
+
+
+def find_leftovers(memories_dir, now=None, min_age=LEFTOVER_MIN_AGE):
+    """Files an interrupted run can leave in memories/<month>/ folders: unfinished temporary
+    files and empty JPGs (a name claimed just before the crash). Only files older than
+    `min_age` are returned, so a run still in progress elsewhere is never disturbed.
+    Neither kind holds a finished photo, so removing them can't lose anything."""
+    now = time.time() if now is None else now
+    leftovers = []
+    try:
+        months = sorted(os.scandir(memories_dir), key=lambda entry: entry.name)
+    except OSError:
+        return leftovers
+    for month in months:
+        if not month.is_dir(follow_symlinks=False):
+            continue
+        try:
+            entries = sorted(os.scandir(month.path), key=lambda entry: entry.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            is_temp = _TEMP_NAME.match(entry.name)
+            is_empty_jpg = entry.name.lower().endswith('.jpg') and info.st_size == 0
+            if (is_temp or is_empty_jpg) and now - info.st_mtime >= min_age:
+                leftovers.append(entry.path)
+    return leftovers
 
 
 def claim_path(path):

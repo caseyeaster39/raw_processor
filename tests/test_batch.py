@@ -1,4 +1,6 @@
 import builtins
+import os
+import time
 
 import pytest
 from PIL import Image
@@ -121,3 +123,45 @@ def test_failed_move_leaves_no_empty_or_partial_files(tmp_path, make_raw, monkey
     path, error = convert_job(raw, str(out / 'a.jpg'), 90)
     assert path is None and 'No space left' in error
     assert files_under(out) == []
+
+
+def _age(path, hours=2):
+    old = time.time() - hours * 3600
+    os.utime(path, (old, old))
+
+
+def test_retry_after_crash_cleans_up_and_reuses_names(tmp_path, make_raw, make_file):
+    # The state a hard crash can leave: an unfinished temp file and an empty claimed name.
+    folder = tmp_path / 'shoot' / 'compressor'
+    make_raw(folder / 'a.NEF')
+    make_raw(folder / 'b.NEF', seed=1)
+    month = tmp_path / 'shoot' / 'memories' / '2019-07'
+    for leftover, content in [('.raw_processor-x1.part', b'partial'), ('a.jpg', b'')]:
+        _age(make_file(month / leftover, content))
+    fresh = make_file(month / '.raw_processor-other-run.part', b'still being written')
+
+    run_batch([str(folder)], delete_mode='no')
+
+    assert files_under(month) == ['.raw_processor-other-run.part', 'a.jpg', 'b.jpg']
+    assert os.path.getsize(month / 'a.jpg') > 0
+    assert open(fresh, 'rb').read() == b'still being written'
+
+
+def test_dry_run_reports_leftovers_without_removing(tmp_path, make_raw, make_file, capsys):
+    folder = tmp_path / 'shoot' / 'compressor'
+    make_raw(folder / 'a.NEF')
+    leftover = make_file(tmp_path / 'shoot' / 'memories' / '2019-07' / 'a.jpg', b'')
+    _age(leftover)
+    run_batch([str(folder)], dry_run=True)
+    assert os.path.exists(leftover)
+    assert 'Would remove 1 unfinished file(s)' in capsys.readouterr().out
+
+
+def test_temp_files_use_a_recognizable_name(tmp_path, make_raw, monkeypatch):
+    raw = make_raw(tmp_path / 'compressor' / 'a.NEF')
+    seen = []
+    real_replace = os.replace
+    monkeypatch.setattr('raw_processor.converter.os.replace',
+                        lambda src, dst: (seen.append(os.path.basename(src)), real_replace(src, dst)))
+    convert_job(raw, str(tmp_path / 'memories' / 'a.jpg'), 90)
+    assert seen[0].startswith('.raw_processor-') and seen[0].endswith('.part')
