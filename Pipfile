@@ -4,11 +4,11 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
-rawpy = "*"
-Pillow = "*"
-exifread = "*"
+raw-processor = {path = ".", editable = true}
 
 [dev-packages]
+pytest = ">=8"
+numpy = "*"
 
 [requires]
-python_version = "3.9"
+python_version = "3.13"
