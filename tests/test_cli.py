@@ -63,8 +63,10 @@ def test_convert_saved_name_and_flags(cli, tmp_path, make_raw, make_file):
     assert run('convert', 'lib', '--keep-originals') == 0
     assert (folder / 'a.NEF').exists() and (folder.parent / 'memories' / '2019-07' / 'a.jpg').exists()
 
+    make_raw(folder / 'b.NEF', seed=1)
     assert run('convert', 'lib', '--delete-originals') == 0
-    assert not (folder / 'a.NEF').exists()
+    assert (folder / 'a.NEF').exists()  # skipped because its JPEG already existed
+    assert not (folder / 'b.NEF').exists()  # verified in this run
 
     make_file(folder / 'bad.NEF', b'junk')
     assert run('convert', str(folder), '--delete-originals') == 1  # a path works too

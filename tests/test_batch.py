@@ -8,6 +8,7 @@ from PIL import Image
 from raw_processor.batch import run_batch
 from raw_processor.converter import convert_job
 from raw_processor.metadata import TAG_EXIF_IFD
+from raw_processor.planning import plan_folder
 
 from .conftest import files_under
 
@@ -74,12 +75,41 @@ def test_rerun_skips_earlier_output(shoot, capsys):
     capsys.readouterr()
     run_batch([str(shoot)], delete_mode='yes')
     out = capsys.readouterr().out
-    assert 'Skipped 2 already converted earlier' in out
+    assert 'Skipped and kept 2 RAW file(s) with matching JPEGs' in out
     # Dated photos are recognized and not duplicated. A photo with no capture time can't be
     # matched to its earlier JPG, so it is converted again under a new name (known limitation).
     assert files_under(shoot.parent / 'memories') == [
         '2019-07/a.jpg', '2019-07/b.jpg', 'undated/nodate.jpg', 'undated/nodate_1.jpg']
-    assert not (shoot / 'a.NEF').exists()
+    assert (shoot / 'a.NEF').exists()
+    assert (shoot / 'a.xmp').exists()
+    assert (shoot / 'b.dng').exists()
+    assert (shoot / 'b.dng.xmp').exists()
+    assert not (shoot / 'nodate.DNG').exists()
+
+
+@pytest.mark.parametrize('dry_run', [False, True])
+def test_false_jpeg_match_keeps_raw_and_sidecar(tmp_path, make_raw, make_file, capsys, dry_run):
+    shoot = tmp_path / 'shoot' / 'compressor'
+    raw = shoot / 'a.DNG'
+    sidecar = shoot / 'a.xmp'
+    make_raw(raw, seed=1)
+    make_file(sidecar, b'original sidecar')
+    other_raw = tmp_path / 'other' / 'a.DNG'
+    make_raw(other_raw, seed=2)
+    assert raw.read_bytes() != other_raw.read_bytes()
+
+    jpeg = shoot.parent / 'memories' / '2019-07' / 'a.jpg'
+    result, error = convert_job(str(other_raw), str(jpeg), 90)
+    assert error is None and result == str(jpeg)
+    before = raw.read_bytes(), sidecar.read_bytes(), jpeg.read_bytes()
+
+    job, = plan_folder(str(shoot), set()).jobs
+    assert job.already_done and job.result_path == str(jpeg)
+
+    assert run_batch([str(shoot)], dry_run=dry_run, delete_mode='yes') is True
+    if dry_run:
+        assert '.xmp sidecar file(s)' not in capsys.readouterr().out
+    assert (raw.read_bytes(), sidecar.read_bytes(), jpeg.read_bytes()) == before
 
 
 def test_existing_jpgs_are_never_overwritten(shoot, make_file):

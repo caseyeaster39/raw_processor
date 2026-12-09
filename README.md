@@ -49,12 +49,12 @@ Run `python main.py convert --help` for details. `convert` exits with code 1 if 
 - Converts several files at once (up to 4 by default). A progress bar shows the time remaining. Press Ctrl+C to stop: files in progress finish cleanly and nothing is deleted.
 - Copies the photo's EXIF data into the JPG: capture date, camera, lens, exposure settings and GPS. Orientation is reset to normal because the pixels are already rotated.
 - Never overwrites a JPG. If the name is taken, it saves `name_1.jpg`, `name_2.jpg` and so on.
-- Can be run again safely. A photo already converted by an earlier run (same name, capture time and camera model) is skipped instead of duplicated. Photos with no capture date can't be matched this way, so they are converted again under a new name.
+- Can be run again safely. If an existing JPEG matches the name, capture time and camera model, the RAW is skipped and kept. Photos with no capture date can't be matched this way, so they are converted again under a new name.
 - Recovers from crashes and power cuts. A JPG only gets its final name once it's complete. On the next run, unfinished files left by the interrupted run are removed, as long as they're more than an hour old, and the affected photos are converted again.
 - Checks each JPG by reading it back before counting it as converted. If a file can't be converted, it is skipped and listed in the summary at the end, and the rest of the batch continues.
 
 ### Deletion
-Only RAW files whose JPG was written and checked are deleted, plus the `.xmp` sidecar files (`IMG.xmp` or `IMG.NEF.xmp`) that belong to them. Failed files, their sidecars, sidecars with no matching RAW, and all other files are kept.
+Only RAW files whose JPG was written and checked in the current run can be deleted, along with their `.xmp` sidecars (`IMG.xmp` or `IMG.NEF.xmp`). A matching JPEG is enough to skip conversion, not enough to delete the RAW. Skipped or failed files and their sidecars are kept, as are sidecars with no matching RAW.
 
 ### Where settings are stored
 Saved directories are kept in `~/.config/raw_processor/directories.json` (`%APPDATA%\raw_processor\directories.json` on Windows). The first time you run this version, a list saved by an older version in `cache/dir_store.json` is copied there automatically. Use `--config FILE` to use a different file.

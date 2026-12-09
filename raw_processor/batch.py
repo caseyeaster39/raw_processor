@@ -16,14 +16,15 @@ def print_plan(plans):
     total_size = sum(j.raw_size for p in plans for j in p.jobs)
     print("\nDry run: nothing will be converted or deleted.\n")
     for plan in plans:
-        sidecars = find_sidecars_to_delete(plan.files, [os.path.basename(j.raw_path) for j in plan.jobs])
+        planned_raws = [os.path.basename(job.raw_path) for job in plan.jobs if not job.already_done]
+        sidecars = find_sidecars_to_delete(plan.files, planned_raws)
         print(f"{plan.folder}  ({len(plan.jobs)} RAW file(s))")
         parent = os.path.dirname(plan.folder)
         for job in plan.jobs:
-            note = '  (already converted earlier, will not be redone)' if job.already_done else ''
+            note = '  (matching JPEG found; original will be kept)' if job.already_done else ''
             print(f"   {os.path.basename(job.raw_path)} -> {relative_to(job.jpg_path, parent)}{note}")
         if sidecars:
-            print(f"   + {len(sidecars)} .xmp sidecar file(s) would be deleted along with their RAW files")
+            print(f"   + {len(sidecars)} .xmp sidecar file(s) could be deleted if their RAW files convert successfully")
         print()
     print(f"Total: {total_jobs} RAW file(s), {format_size(total_size)}, in {len(plans)} folder(s).")
 
@@ -54,7 +55,7 @@ def run_batch(folders, quality=JPEG_QUALITY, jobs=DEFAULT_JOBS, delete_mode='ask
     """Convert every RAW file in `folders`, then delete originals per `delete_mode`.
 
     delete_mode: 'ask' (one question at the end), 'yes' (delete without asking) or 'no'.
-    Returns True if every file converted.
+    Returns True if no conversion attempted in this run failed.
     """
     remove_leftovers(folders, dry_run)
     reserved = set()
@@ -70,7 +71,7 @@ def run_batch(folders, quality=JPEG_QUALITY, jobs=DEFAULT_JOBS, delete_mode='ask
     earlier = [job for job in all_jobs if job.already_done]
     to_convert = [job for job in all_jobs if not job.already_done]
     if earlier:
-        print(f"\n{len(earlier)} RAW file(s) were already converted by an earlier run and will be skipped.")
+        print(f"\n{len(earlier)} RAW file(s) have a matching JPEG and will be skipped and kept.")
     start = time.monotonic()
     if to_convert:
         convert_all(to_convert, quality, jobs, len(plans))
@@ -83,7 +84,7 @@ def run_batch(folders, quality=JPEG_QUALITY, jobs=DEFAULT_JOBS, delete_mode='ask
         print(f"Converted {len(converted)} of {len(to_convert)} RAW file(s) in "
               f"{format_duration(time.monotonic() - start)}.")
     if earlier:
-        print(f"Skipped {len(earlier)} already converted earlier.")
+        print(f"Skipped and kept {len(earlier)} RAW file(s) with matching JPEGs.")
     if converted:
         raw_size = sum(job.raw_size for job in converted)
         print(f"RAW files: {format_size(raw_size)}  ->  JPG files: {format_size(jpg_size)}")
@@ -130,9 +131,9 @@ def convert_all(jobs_to_run, quality, jobs, folder_count):
 def offer_deletion(plans, delete_mode):
     to_delete = []
     for plan in plans:
-        # Re-check that each JPG is still there right before deleting its RAW file.
+        # A prior JPEG match is only a skip heuristic, not proof of a safe conversion.
         converted = [os.path.basename(job.raw_path) for job in plan.jobs
-                     if job.result_path and os.path.isfile(job.result_path)]
+                     if not job.already_done and job.result_path and os.path.isfile(job.result_path)]
         sidecars = find_sidecars_to_delete(plan.files, converted)
         to_delete += [os.path.join(plan.folder, name) for name in converted + sidecars]
     raw_count = sum(1 for path in to_delete if is_raw_file(path))
@@ -140,16 +141,16 @@ def offer_deletion(plans, delete_mode):
         return
     sidecar_count = len(to_delete) - raw_count
     total_size = sum(os.path.getsize(path) for path in to_delete if os.path.exists(path))
-    what = f"{raw_count} RAW file(s) that converted successfully"
+    what = f"{raw_count} RAW file(s) that converted successfully in this run"
     if sidecar_count:
         what += f" and {sidecar_count} matching .xmp sidecar file(s)"
 
     if delete_mode == 'no':
-        print("Kept all RAW files. Run with --delete-originals to remove them.")
+        print("Kept all RAW files.")
         return
     if delete_mode == 'ask' and not ask_yes_no(
             f"Delete the {what}? This frees {format_size(total_size)}. "
-            f"Files that failed are always kept. (y/n)\n"):
+            f"Skipped and failed files are always kept. (y/n)\n"):
         print("Kept all RAW files.")
         return
 

@@ -32,7 +32,7 @@ def build_parser():
                          help='show what would be converted and deleted, without changing anything')
     deletion = convert.add_mutually_exclusive_group()
     deletion.add_argument('--delete-originals', action='store_true',
-                          help='delete RAW files (and their .xmp sidecars) that converted successfully, '
+                          help='delete RAW files (and their .xmp sidecars) that converted successfully in this run, '
                                'without asking')
     deletion.add_argument('--keep-originals', action='store_true',
                           help="keep all RAW files and don't ask")
