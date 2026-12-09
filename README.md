@@ -50,6 +50,7 @@ Run `python main.py convert --help` for details. `convert` exits with code 1 if 
 - Copies the photo's EXIF data into the JPG: capture date, camera, lens, exposure settings and GPS. Orientation is reset to normal because the pixels are already rotated.
 - Never overwrites a JPG. If the name is taken, it saves `name_1.jpg`, `name_2.jpg` and so on.
 - Can be run again safely. A photo already converted by an earlier run (same name, capture time and camera model) is skipped instead of duplicated. Photos with no capture date can't be matched this way, so they are converted again under a new name.
+- Recovers from crashes and power cuts. A JPG only gets its final name once it's complete. On the next run, unfinished files left by the interrupted run are removed, as long as they're more than an hour old, and the affected photos are converted again.
 - Checks each JPG by reading it back before counting it as converted. If a file can't be converted, it is skipped and listed in the summary at the end, and the rest of the batch continues.
 
 ### Deletion

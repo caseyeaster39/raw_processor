@@ -8,7 +8,7 @@ from .constants import DEFAULT_JOBS, JPEG_QUALITY, MEMORIES_FOLDER
 from .converter import init_worker, convert_job
 from .discovery import is_raw_file
 from .output import Progress, ask_yes_no, format_duration, format_size, relative_to
-from .planning import find_sidecars_to_delete, plan_folder
+from .planning import find_leftovers, find_sidecars_to_delete, plan_folder
 
 
 def print_plan(plans):
@@ -28,12 +28,35 @@ def print_plan(plans):
     print(f"Total: {total_jobs} RAW file(s), {format_size(total_size)}, in {len(plans)} folder(s).")
 
 
+def remove_leftovers(folders, dry_run):
+    """Clear unfinished files from interrupted earlier runs before planning, so the names they
+    hold are free again and a retry doesn't save under name_1.jpg."""
+    leftovers = []
+    for memories_dir in sorted({os.path.join(os.path.dirname(f), MEMORIES_FOLDER) for f in folders}):
+        leftovers += find_leftovers(memories_dir)
+    if not leftovers:
+        return
+    if dry_run:
+        print(f"Would remove {len(leftovers)} unfinished file(s) left by an interrupted earlier run.")
+        return
+    removed = 0
+    for path in leftovers:
+        try:
+            os.remove(path)
+            removed += 1
+        except OSError as e:
+            print(f"Couldn't remove leftover file {path}: {e.strerror}.")
+    if removed:
+        print(f"Removed {removed} unfinished file(s) left by an interrupted earlier run.")
+
+
 def run_batch(folders, quality=JPEG_QUALITY, jobs=DEFAULT_JOBS, delete_mode='ask', dry_run=False):
     """Convert every RAW file in `folders`, then delete originals per `delete_mode`.
 
     delete_mode: 'ask' (one question at the end), 'yes' (delete without asking) or 'no'.
     Returns True if every file converted.
     """
+    remove_leftovers(folders, dry_run)
     reserved = set()
     plans = [plan for plan in (plan_folder(f, reserved) for f in folders) if plan.jobs]
     all_jobs = [job for plan in plans for job in plan.jobs]

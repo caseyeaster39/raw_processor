@@ -7,7 +7,7 @@ import rawpy
 from PIL import Image
 
 from .metadata import build_jpeg_exif, read_exif_tags
-from .planning import claim_path
+from .planning import TEMP_PREFIX, TEMP_SUFFIX, claim_path
 
 
 def convert_one(raw_path, jpg_path, quality):
@@ -22,7 +22,7 @@ def convert_one(raw_path, jpg_path, quality):
     os.makedirs(out_dir, exist_ok=True)
     # Write to a uniquely named temporary file first, so an interruption never leaves a
     # half-written JPG that looks finished, and two runs at once never share a temp file.
-    fd, temp_path = tempfile.mkstemp(suffix='.part', dir=out_dir)
+    fd, temp_path = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=TEMP_SUFFIX, dir=out_dir)
     os.close(fd)
     final_path = None
     try:
